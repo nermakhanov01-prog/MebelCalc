@@ -1,0 +1,43 @@
+name: mebelcalc-test
+
+services:
+  mebelcalc-test-postgres:
+    image: postgres:16.16-alpine
+    container_name: mebelcalc-test-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev_only
+    ports:
+      - "127.0.0.1:5437:5432"
+    volumes:
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mebelcalc"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+
+  mebelcalc-test-app:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      target: dev
+    container_name: mebelcalc-test-app
+    depends_on:
+      mebelcalc-test-postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://mebelcalc_app:mebelcalc_app_dev@mebelcalc-test-postgres:5432/mebelcalc
+      DATABASE_MIGRATE_URL: postgresql://mebelcalc_owner:mebelcalc_owner_dev@mebelcalc-test-postgres:5432/mebelcalc
+      MEDIA_ROOT: /data/media
+    ports:
+      - "127.0.0.1:3041:3000"
+    volumes:
+      - .:/app
+      - mebelcalc_test_media:/data/media
+    mem_limit: 1536m
+
+volumes:
+  mebelcalc_test_media:

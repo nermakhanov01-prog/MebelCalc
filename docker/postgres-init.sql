@@ -1,0 +1,9 @@
+CREATE USER mebelcalc_owner WITH PASSWORD 'mebelcalc_owner_dev' BYPASSRLS;
+CREATE USER mebelcalc_app WITH PASSWORD 'mebelcalc_app_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+CREATE DATABASE mebelcalc OWNER mebelcalc_owner;
+GRANT CONNECT ON DATABASE mebelcalc TO mebelcalc_app;
+\connect mebelcalc
+GRANT USAGE ON SCHEMA public TO mebelcalc_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE mebelcalc_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO mebelcalc_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE mebelcalc_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO mebelcalc_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE mebelcalc_owner IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO mebelcalc_app;

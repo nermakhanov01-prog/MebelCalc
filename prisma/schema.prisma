@@ -1,0 +1,454 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TenantStatus {
+  ACTIVE
+  DISABLED
+  ARCHIVED
+}
+
+enum MembershipRole {
+  OWNER
+  MANAGER
+}
+
+enum ThemePreference {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum LogoShape {
+  CIRCLE
+  ROUNDED
+}
+
+enum ContactType {
+  WHATSAPP
+  TELEGRAM
+  PHONE
+  INSTAGRAM
+  PORTFOLIO
+  CATALOG
+  LEAD_FORM
+  EXTERNAL_URL
+}
+
+enum LeadIntent {
+  QUOTE
+  MEASUREMENT
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  MEASUREMENT_SCHEDULED
+  QUOTE_PREPARED
+  NEGOTIATION
+  CONTRACT_SIGNED
+  LOST
+}
+
+model Tenant {
+  id                 String       @id @default(uuid()) @db.Uuid
+  slug               String       @unique
+  status             TenantStatus @default(ACTIVE)
+  leadRetentionDays  Int          @default(365) @map("lead_retention_days")
+  leadCounter        Int          @default(0) @map("lead_counter")
+  timezone           String       @default("Asia/Almaty")
+  isDemo             Boolean      @default(false) @map("is_demo")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships         TenantMembership[]
+  profile             BusinessProfile?
+  categories          PortfolioCategory[]
+  items               PortfolioItem[]
+  leads               Lead[]
+  analyticsEvents     AnalyticsEvent[]
+  auditLogs           AuditLog[]
+  mediaAssets         MediaAsset[]
+  leadNotes           LeadNote[]
+  leadFollowups       LeadFollowup[]
+  leadStatusHistory   LeadStatusHistory[]
+  contactLinks        ContactLink[]
+  profileSections     ProfileSection[]
+  branding            BrandingSettings?
+  portfolioImages     PortfolioImage[]
+
+  @@map("tenants")
+}
+
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  email            String    @unique
+  passwordHash     String?   @map("password_hash")
+  externalSubject  String?   @unique @map("external_subject")
+  isPlatformAdmin  Boolean   @default(false) @map("is_platform_admin")
+  disabledAt       DateTime? @map("disabled_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships TenantMembership[]
+  sessions    Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tokenHash           String    @unique @map("token_hash")
+  userId              String    @map("user_id") @db.Uuid
+  activeTenantId      String?   @map("active_tenant_id") @db.Uuid
+  csrfSecret          String    @map("csrf_secret")
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt   DateTime  @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
+  externalTokensEnc   String?   @map("external_tokens_enc")
+  lastRevalidatedAt   DateTime? @map("last_revalidated_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model TenantMembership {
+  id          String         @id @default(uuid()) @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  userId      String         @map("user_id") @db.Uuid
+  role        MembershipRole
+  permissions Json           @default("{}")
+  displayName String         @map("display_name")
+  archivedAt  DateTime?      @map("archived_at") @db.Timestamptz(6)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedLeads Lead[] @relation("LeadManager")
+
+  @@unique([tenantId, userId])
+  @@unique([tenantId, id])
+  @@map("tenant_memberships")
+}
+
+model BusinessProfile {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenantId            String   @unique @map("tenant_id") @db.Uuid
+  isPublic            Boolean  @default(false) @map("is_public")
+  publishedVersionId  String?  @map("published_version_id") @db.Uuid
+  defaultLocale       String   @default("ru") @map("default_locale")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  draft     ProfileDraft?
+  versions  ProfileVersion[]
+  branding  BrandingSettings?
+  contacts  ContactLink[]
+  sections  ProfileSection[]
+
+  @@unique([tenantId, id])
+  @@map("business_profiles")
+}
+
+model ProfileDraft {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  profileId     String   @unique @map("profile_id") @db.Uuid
+  content       Json
+  schemaVersion Int      @default(1) @map("schema_version")
+  revision      Int      @default(1)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  profile BusinessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("profile_drafts")
+}
+
+model ProfileVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  profileId     String   @map("profile_id") @db.Uuid
+  version       Int
+  snapshot      Json
+  schemaVersion Int      @default(1) @map("schema_version")
+  publishedBy   String?  @map("published_by") @db.Uuid
+  publishedAt   DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
+
+  profile BusinessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, version])
+  @@map("profile_versions")
+}
+
+model BrandingSettings {
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @unique @map("tenant_id") @db.Uuid
+  profileId     String          @unique @map("profile_id") @db.Uuid
+  accentColor   String          @default("#9a805b") @map("accent_color")
+  defaultTheme  ThemePreference @default(SYSTEM) @map("default_theme")
+  logoShape     LogoShape       @default(CIRCLE) @map("logo_shape")
+  logoMediaId   String?         @map("logo_media_id") @db.Uuid
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  profile BusinessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("branding_settings")
+}
+
+model ContactLink {
+  id         String      @id @default(uuid()) @db.Uuid
+  tenantId   String      @map("tenant_id") @db.Uuid
+  profileId  String      @map("profile_id") @db.Uuid
+  type       ContactType
+  value      String      @default("")
+  labels     Json
+  sortOrder  Int         @map("sort_order")
+  enabled    Boolean     @default(true)
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  profile BusinessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, sortOrder])
+  @@map("contact_links")
+}
+
+model ProfileSection {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  profileId  String  @map("profile_id") @db.Uuid
+  type       String
+  enabled    Boolean @default(true)
+  sortOrder  Int     @map("sort_order")
+  content    Json
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  profile BusinessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, type])
+  @@map("profile_sections")
+}
+
+model PortfolioCategory {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  key        String
+  name       Json
+  sortOrder  Int       @map("sort_order")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  items  PortfolioItem[]
+
+  @@unique([tenantId, key])
+  @@unique([tenantId, id])
+  @@map("portfolio_categories")
+}
+
+model PortfolioItem {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  categoryId   String    @map("category_id") @db.Uuid
+  title        Json
+  summary      Json
+  material     Json
+  dimensions   String?
+  priceFrom    Int?      @map("price_from")
+  priceTo      Int?      @map("price_to")
+  currency     String    @default("KZT")
+  leadTime     Json?     @map("lead_time")
+  isDemo       Boolean   @default(false) @map("is_demo")
+  sortOrder    Int       @default(0) @map("sort_order")
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category PortfolioCategory  @relation(fields: [tenantId, categoryId], references: [tenantId, id])
+  images   PortfolioImage[]
+  leads    Lead[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, categoryId, sortOrder])
+  @@map("portfolio_items")
+}
+
+model PortfolioImage {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @map("tenant_id") @db.Uuid
+  itemId    String @map("item_id") @db.Uuid
+  mediaId   String @map("media_id") @db.Uuid
+  sortOrder Int    @map("sort_order")
+  alt       Json
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  item   PortfolioItem @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  media  MediaAsset    @relation(fields: [mediaId], references: [id])
+
+  @@map("portfolio_images")
+}
+
+model MediaAsset {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  storageKey String    @unique @map("storage_key")
+  mime       String
+  width      Int
+  height     Int
+  sha256     String
+  variants   Json
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  images PortfolioImage[]
+
+  @@unique([tenantId, id])
+  @@map("media_assets")
+}
+
+model Lead {
+  id                 String     @id @default(uuid()) @db.Uuid
+  tenantId           String     @map("tenant_id") @db.Uuid
+  number             Int
+  intent             LeadIntent
+  name               String
+  phone              String
+  categoryKey        String?    @map("category_key")
+  categoryName       String?    @map("category_name")
+  portfolioItemId    String?    @map("portfolio_item_id") @db.Uuid
+  portfolioItemTitle String?    @map("portfolio_item_title")
+  comment            String?
+  budget             String?
+  dimensions         String?
+  preferredDate      DateTime?  @map("preferred_date") @db.Date
+  utmSource          String?    @map("utm_source")
+  utmMedium          String?    @map("utm_medium")
+  utmCampaign        String?    @map("utm_campaign")
+  utmContent         String?    @map("utm_content")
+  utmTerm            String?    @map("utm_term")
+  referrer           String?
+  sessionId          String?    @map("session_id")
+  locale             String
+  status             LeadStatus @default(NEW)
+  managerId          String?    @map("manager_id") @db.Uuid
+  consentAt          DateTime   @map("consent_at") @db.Timestamptz(6)
+  consentVersion     String     @map("consent_version")
+  idempotencyKey     String     @map("idempotency_key")
+  requestHash        String     @map("request_hash")
+  anonymizedAt       DateTime?  @map("anonymized_at") @db.Timestamptz(6)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  manager  TenantMembership?   @relation("LeadManager", fields: [tenantId, managerId], references: [tenantId, id])
+  item     PortfolioItem?      @relation(fields: [tenantId, portfolioItemId], references: [tenantId, id])
+  history  LeadStatusHistory[]
+  notes    LeadNote[]
+  followups LeadFollowup[]
+
+  @@unique([tenantId, number])
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, status])
+  @@map("leads")
+}
+
+model LeadStatusHistory {
+  id         String      @id @default(uuid()) @db.Uuid
+  tenantId   String      @map("tenant_id") @db.Uuid
+  leadId     String      @map("lead_id") @db.Uuid
+  fromStatus LeadStatus? @map("from_status")
+  toStatus   LeadStatus  @map("to_status")
+  actorId    String?     @map("actor_id") @db.Uuid
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: Cascade)
+
+  @@map("lead_status_history")
+}
+
+model LeadNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  leadId    String   @map("lead_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  text      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: Cascade)
+
+  @@map("lead_notes")
+}
+
+model LeadFollowup {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  leadId      String    @map("lead_id") @db.Uuid
+  dueAt       DateTime  @map("due_at") @db.Timestamptz(6)
+  assigneeId  String?   @map("assignee_id") @db.Uuid
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: Cascade)
+
+  @@map("lead_followups")
+}
+
+model AnalyticsEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  type             String
+  sessionId        String   @map("session_id")
+  utmSource        String?  @map("utm_source")
+  utmMedium        String?  @map("utm_medium")
+  utmCampaign      String?  @map("utm_campaign")
+  utmContent       String?  @map("utm_content")
+  utmTerm          String?  @map("utm_term")
+  referrer         String?
+  device           String?
+  categoryKey      String?  @map("category_key")
+  portfolioItemId  String?  @map("portfolio_item_id") @db.Uuid
+  occurredAt       DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, type, occurredAt])
+  @@index([tenantId, sessionId])
+  @@map("analytics_events")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String?  @map("tenant_id") @db.Uuid
+  actorId   String?  @map("actor_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model RateLimitBucket {
+  key         String   @id
+  windowStart DateTime @map("window_start") @db.Timestamptz(6)
+  count       Int
+
+  @@map("rate_limit_buckets")
+}

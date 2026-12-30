@@ -1,0 +1,78 @@
+name: mebelcalc
+
+services:
+  mebelcalc-postgres:
+    image: postgres:16.16-alpine
+    container_name: mebelcalc-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev_only
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - mebelcalc_pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mebelcalc"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+    networks: [mebelcalc_net]
+
+  mebelcalc-migrate:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      target: migrate
+    container_name: mebelcalc-migrate
+    restart: "no"
+    depends_on:
+      mebelcalc-postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_MIGRATE_URL: postgresql://mebelcalc_owner:mebelcalc_owner_dev@mebelcalc-postgres:5432/mebelcalc
+      DATABASE_URL: postgresql://mebelcalc_owner:mebelcalc_owner_dev@mebelcalc-postgres:5432/mebelcalc
+    command: ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/apply-rls.ts"]
+    mem_limit: 512m
+    networks: [mebelcalc_net]
+
+  mebelcalc-app:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      target: dev
+    container_name: mebelcalc-app
+    restart: unless-stopped
+    depends_on:
+      mebelcalc-postgres:
+        condition: service_healthy
+      mebelcalc-migrate:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://mebelcalc_app:mebelcalc_app_dev@mebelcalc-postgres:5432/mebelcalc
+      MEDIA_ROOT: /data/media
+    ports:
+      - "127.0.0.1:3040:3000"
+    volumes:
+      - .:/app
+      - mebelcalc_next:/app/.next
+      - mebelcalc_media:/data/media
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    mem_limit: 1536m
+    networks: [mebelcalc_net]
+
+volumes:
+  mebelcalc_pgdata:
+  mebelcalc_media:
+  mebelcalc_next:
+
+networks:
+  mebelcalc_net:
